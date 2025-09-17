@@ -24,8 +24,8 @@ class ESYolo:
             self.models.append(YOLO(path_))
         self.model = self.models[0]
         # 定义摄像头
-        self.cap = cv2.VideoCapture(cap_id)
-        self.img_height_, self.img_width_ = 720, 1280
+        self.cap = cv2.VideoCapture(0)
+        self.img_height_, self.img_width_ = 720,1280
         self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.img_width_)
         self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.img_height_)
 
@@ -68,10 +68,8 @@ class ESYolo:
                                                                (self.img_width_, self.img_height_), 1,
                                                                (self.img_width_, self.img_height_))
         img = cv2.undistort(img, camera_matrix, distortion_coeffs, None, new_camera_matrix)
-
         x, y, self.img_width_, self.img_height_ = roi
         img = img[y:y + self.img_height_, x:x + self.img_width_]
-
         img = self.model(img, verbose=False)[0]
         image = img.plot()
         cv2.imshow("YOLO_DETECT", image)
@@ -86,3 +84,8 @@ class ESYolo:
         return
         self.cap.release()
         cv2.destroyAllWindows()
+    def get_camera(self):
+        ret, img = self.cap.read()
+        if ret:
+            cv2.imshow('camera', img)
+            cv2.waitKey(1)

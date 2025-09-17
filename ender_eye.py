@@ -10,11 +10,17 @@ import math
 import heapq
 
 # CUADC 场地方向标定
-p_o = np.array([-2.510, 0.657])              # 原点，取右下角一个位置作为原点
-p_straight = np.array([-2.504, -9.6057])   # 向前，从原点沿着正前方向前移动，大概30-50米
-p_left = np.array([4.720, 0.650])          # 向左，返回原点，沿着原点向正左方向移动大概10米（越远越精确）
+# 南北向测试（主测试场地）!!!!!!!!!
+p_o = np.array([1.46,1.55])              # 原点，取右下角一个位置作为原点
+p_straight = np.array([7.19,58.12])   # 向前，从原点沿着正前方向前移动，大概30-50米
+p_left = np.array([-10.22,2.36])          # 向左，返回原点，沿着原点向正左方向移动大概10米（越远越精确）
 
-# p_o = np.array([0, 0])
+# 东西向测试!!!!!!!
+# p_o = np.array([17.462,5.003])              # 原点，取右下角一个位置作为原点
+# p_straight = np.array([-43.7,8.51])   # 向前，从原点沿着正前方向前移动，大概30-50米
+# p_left = np.array([15.88,-1.86])
+
+# p_o = np.array([0, 0]).p;oll;.
 # p_straight = np.array([1, 0])
 # p_left = np.array([0, 1])
 # 前向单位坐标
@@ -22,6 +28,9 @@ e_x_ = (p_straight - p_o) / np.linalg.norm(p_straight - p_o)
 # 左向单位坐标
 e_y_ = (p_left - p_o) / np.linalg.norm(p_left - p_o)
 
+# *********************如果实际方向与标定飞行方向相反，加上这两行**************************
+# e_x_ = -e_x_
+# e_y_ = -e_y_
 
 # 与东方向的夹角
 def calcu_theta(target_vector=e_x_) -> float:

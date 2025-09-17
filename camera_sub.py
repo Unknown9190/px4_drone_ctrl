@@ -4,7 +4,7 @@
 import rospy
 
 from ESYolo import ESYolo
-yolo = ESYolo(['./bucket_high.pt'], 0)
+yolo = ESYolo(['./bucket_high.pt'], 1)
 
 from Allay import Allay
 
@@ -13,6 +13,7 @@ STEVE = Allay()
 
 while True:
     yolo.predict_rect()
+    # yolo.get_camera()   
     if not yolo.temp:
         continue
     box = yolo.temp[0]

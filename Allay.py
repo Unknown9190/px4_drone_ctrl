@@ -59,8 +59,8 @@ class Allay:
         rospy.wait_for_service('/mavros/set_message_interval')
         rospy.wait_for_service('mavros/param/set')
 
-        self.set_message_interval(message_id=32, rate_hz=20)    # Local Position NED topic, /mavros/local_position/pose, /mavros/local_position/velocity_local
-        self.set_message_interval(message_id=31, rate_hz=20)    # Attitude Quaternion topic, /mavros/imu/data
+        self.set_message_interval(message_id=32, rate_hz=10)    # Local Position NED topic, /mavros/local_position/pose, /mavros/local_position/velocity_local
+        self.set_message_interval(message_id=31, rate_hz=10)    # Attitude Quaternion topic, /mavros/imu/data
         self.set_message_interval(message_id=24, rate_hz=1)    # GPS_RAW_INT at 1 Hz
         self.set_message_interval(message_id=30, rate_hz=1)    # ATTITUDE at 1 Hz
         self.set_message_interval(message_id=33, rate_hz=1)    # LOCAL_POSITION_NED at 1 Hz
@@ -68,7 +68,7 @@ class Allay:
         self.set_message_interval(message_id=27, rate_hz=1)    # RAW_IMU at 1 Hz
         self.set_message_interval(message_id=00, rate_hz=1)    # HEARTBEAT at 1 Hz
 
-        self.set_param(param_id="MPC_XY_VEL_MAX", param_value=3.0)
+        #self.set_param(param_id="MPC_XY_VEL_MAX", param_value=3.0)
 
 
     def __pose_callback__(self, msg: nav_msgs.msg.Odometry()):
@@ -187,7 +187,7 @@ class Allay:
 
         print('(+) Home set at current position and yaw angle! {}'.format(self.home_pose_))
 
-        for i in range(5):
+        for i in range(8):
             self.send_pose(0.0, 0.0, altitude)
             rospy.sleep(0.1)
 
@@ -199,7 +199,8 @@ class Allay:
 
         arming_response = self.__arming_service(value=True)
         if not arming_response.success:
-            raise Exception("(!) Failed to arm the drone!")
+            #raise Exception("(!) Failed to arm the drone!")
+            print("(!) Failed to arm the drone!")
 
         print('(+) ARMED AND READY!\n' + '*' * 30)
 
@@ -255,13 +256,14 @@ class Allay:
             end_time_ = rospy.Time.now()
             self.rate.sleep()
 
-    def servo_ctrl(self, _cmd: bool):
+    def servo_ctrl(self, pwm):
+        print('Begin to throw!')
         self.__command_service(
             0,  # broadcast or not
             187,  # MAV_CMD_DO_SET_ACTUATOR   !!!!!!!!!!
             0,  # confirmation
-            (int(_cmd) - 0.5) * 2, 0, 0, 0, 0, 0, 0
-        )
+            pwm, 0, 0, 0, 0, 0, 0)
+
 
     def vflyto(self, pose_x_, pose_y_, pose_z_, error=0.15, error_time=1):
         x_, y_ = calcu_position_for_drone(pose_x_, pose_y_)
