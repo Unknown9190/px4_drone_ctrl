@@ -9,22 +9,12 @@ import numpy as np
 import math
 import heapq
 
-p_o = np.array([44.610, -1.125])  # Origin point of drone, position measured using RTK or GPS
-p_straight = np.array([44.643, 45.245])    # Drone forward direction vector in x, y absolute frame of reference, position measured using RTK or GPS
-p_left = np.array([-9.892, -1.122])   # Drone left direction vector in x, y absolute frame of reference, position measured using RTK or GPS
-
 # CUADC 场地方向标定
-# 南北向测试（主测试场地）!!!!!!!!!
-# p_o = np.array([-6.89,-2.24])              # 原点，取右下角一个位置作为原点
-# p_straight = np.array([-6.94,-22.68])   # 向前，从原点沿着正前方向前移动，大概30-50米
-# p_left = np.array([3.90,-2.27])          # 向左，返回原点，沿着原点向正左方向移动大概10米（越远越精确）
+p_o = np.array([-2.510, 0.657])              # 原点，取右下角一个位置作为原点
+p_straight = np.array([-2.504, -9.6057])   # 向前，从原点沿着正前方向前移动，大概30-50米
+p_left = np.array([4.720, 0.650])          # 向左，返回原点，沿着原点向正左方向移动大概10米（越远越精确）
 
-# 东西向测试!!!!!!!
-# p_o = np.array([17.462,5.003])              # 原点，取右下角一个位置作为原点
-# p_straight = np.array([-43.7,8.51])   # 向前，从原点沿着正前方向前移动，大概30-50米
-# p_left = np.array([15.88,-1.86])
-
-# p_o = np.array([0, 0]).p;oll;.
+# p_o = np.array([0, 0])
 # p_straight = np.array([1, 0])
 # p_left = np.array([0, 1])
 # 前向单位坐标
@@ -32,9 +22,6 @@ e_x_ = (p_straight - p_o) / np.linalg.norm(p_straight - p_o)
 # 左向单位坐标
 e_y_ = (p_left - p_o) / np.linalg.norm(p_left - p_o)
 
-# *********************如果实际方向与标定飞行方向相反，加上这两行**************************
-# e_x_ = -e_x_
-# e_y_ = -e_y_
 
 # 与东方向的夹角
 def calcu_theta(target_vector=e_x_) -> float:
@@ -42,7 +29,7 @@ def calcu_theta(target_vector=e_x_) -> float:
     theta = np.arccos(np.dot(target_vector, np.array([1, 0])) / np.linalg.norm(target_vector))
     # if theta > 0:
     #     return float(theta)
-    # if theta < 0
+    # if theta < 0:
     #     return float(2 * np.pi - theta)
     # return 0
 
@@ -52,28 +39,14 @@ def calcu_theta(target_vector=e_x_) -> float:
     return float(theta)
 
 
-def calc_pose_relative(position_x, position_y):
-    rt_vector = np.array([position_x, position_y])
-    scalar_vector_x = np.dot(rt_vector, e_x_)
-    scalar_vector_y = np.dot(rt_vector, e_y_)
-
-    print(f"ex: {e_x_}")
-    print(f"ex: {e_y_}")
-
-    print(f"current x: {position_x}")
-    print(f"current y: {position_y}")
-
-    return scalar_vector_x, scalar_vector_y
-
-
-# 我们在3037.5 / (h + 0.16) * d
+# 我们在使用数据测量之后，得到的像素数量p、高度h、直径d的关系如下
+# p = 437.5 / (h + 0.16) * d
 def calcu_position_with_h(x, y, h=4):
     """
     x: 检测目标的x
     y: 检测目标的y
     """
-    # xc, yc = 618, 282
-    xc, yc = 618, 293
+    xc, yc = 618, 282
     px = (x - xc) / 437.5 * (h + 0.16) * 0.95
     py = (yc - y) / 437.5 * (h + 0.16) * 0.95
     # 因为摄像头和无人机坐标轴不同，因此相反，且倒置一个坐标
@@ -175,46 +148,3 @@ def dijkstra_path(coordinates):
                 heapq.heappush(priority_queue, (int(new_distance), neighbor_index, new_visited_mask, new_path))
 
     return best_distance, best_path
-
-def s_curve_trajectory(start, goal, v_max=2.0, a_max=1.0, dt=0.05):
-    """ Generate smooth trapezoidal trajectory from start to goal.
-        Returns list of (pos, vel, acc). """
-    distance = np.linalg.norm(goal - start)
-    if distance < 1e-3:
-        return [(start, np.zeros(3), np.zeros(3))]
-
-    # Estimate times
-    t_acc = v_max / a_max
-    d_acc = 0.5 * a_max * t_acc**2
-    if 2 * d_acc > distance:  # triangular profile
-        t_acc = np.sqrt(distance / a_max)
-        t_total = 2 * t_acc
-    else:  # trapezoidal
-        d_cruise = distance - 2 * d_acc
-        t_cruise = d_cruise / v_max
-        t_total = 2 * t_acc + t_cruise
-
-    n_steps = int(np.ceil(t_total / dt))
-    direction = (goal - start) / distance
-
-    traj = []
-    for i in range(n_steps + 1):
-        t = i * dt
-        if t < t_acc:  # accel phase
-            pos = 0.5 * a_max * t**2
-            vel = a_max * t
-            acc = a_max
-        elif t < t_total - t_acc:  # cruise
-            pos = d_acc + v_max * (t - t_acc)
-            vel = v_max
-            acc = 0.0
-        else:  # decel
-            t_dec = t - (t_total - t_acc)
-            pos = distance - (0.5 * a_max * (t_acc - t_dec)**2)
-            vel = a_max * (t_acc - t_dec)
-            acc = -a_max
-        pos_vec = start + direction * pos
-        vel_vec = direction * vel
-        acc_vec = direction * acc
-        traj.append((pos_vec, vel_vec, acc_vec))
-    return traj

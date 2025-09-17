@@ -12,19 +12,16 @@ import mavros_msgs.msg
 import nav_msgs.msg
 import mavros_msgs.srv
 import math
-import numpy as np
-from UtilitiesCMD import calcu_theta, calcu_position_for_drone, s_curve_trajectory
+from ender_eye import calcu_theta, calcu_position_for_drone
 
 
 # FRAME_LOCAL_NED is x facing the east direction, y facing the north direction
-# FRAME_BODY_NED is x facing the front of the vehicle, y facing the vehicle's left
+# FRAME_BODY_NED is x facing the front of tyhe vehicle, y facing the vehicle's left
 
 
-class MavrosCMD:
+class Allay:
     def __init__(self):
         self.vector_angle = calcu_theta()
-        self.s_curve_max_vel = 3.0
-        self.s_curve_max_acc = 5.0
 
         self.__pos_sub = rospy.Subscriber("/mavros/local_position/odom", nav_msgs.msg.Odometry, self.__pose_callback__)
         self.__imu_sub = rospy.Subscriber("/mavros/imu/data", sensor_msgs.msg.Imu, self.__imu_callback__)
@@ -54,7 +51,7 @@ class MavrosCMD:
         self.home_pose_ = geometry_msgs.msg.Point()
         self.home_yaw_ = None
         self.yaw_rate_ = math.radians(10)
-        self.rate = rospy.Rate(20)
+        self.rate = rospy.Rate(30)
 
         rospy.wait_for_service('/mavros/cmd/arming')
         rospy.wait_for_service('/mavros/set_mode')
@@ -62,8 +59,8 @@ class MavrosCMD:
         rospy.wait_for_service('/mavros/set_message_interval')
         rospy.wait_for_service('mavros/param/set')
 
-        self.set_message_interval(message_id=32, rate_hz=10)    # Local Position NED topic, /mavros/local_position/pose, /mavros/local_position/velocity_local
-        self.set_message_interval(message_id=31, rate_hz=10)    # Attitude Quaternion topic, /mavros/imu/data
+        self.set_message_interval(message_id=32, rate_hz=20)    # Local Position NED topic, /mavros/local_position/pose, /mavros/local_position/velocity_local
+        self.set_message_interval(message_id=31, rate_hz=20)    # Attitude Quaternion topic, /mavros/imu/data
         self.set_message_interval(message_id=24, rate_hz=1)    # GPS_RAW_INT at 1 Hz
         self.set_message_interval(message_id=30, rate_hz=1)    # ATTITUDE at 1 Hz
         self.set_message_interval(message_id=33, rate_hz=1)    # LOCAL_POSITION_NED at 1 Hz
@@ -71,7 +68,7 @@ class MavrosCMD:
         self.set_message_interval(message_id=27, rate_hz=1)    # RAW_IMU at 1 Hz
         self.set_message_interval(message_id=00, rate_hz=1)    # HEARTBEAT at 1 Hz
 
-        #self.set_param(param_id="MPC_XY_VEL_MAX", param_value=3.0)
+        self.set_param(param_id="MPC_XY_VEL_MAX", param_value=3.0)
 
 
     def __pose_callback__(self, msg: nav_msgs.msg.Odometry()):
@@ -107,14 +104,6 @@ class MavrosCMD:
 
         # Assign the ParamValue object to the request
         request.value = value
-
-        if param_id == "MPC_XY_VEL_MAX":
-            self.s_curve_max_vel = param_value
-            rospy.loginfo(f"Maximum Velocity for S Trajectory Generator set to {param_value}")
-
-        if param_id == "MPC_ACC_HOR_MAX":
-            self.s_curve_max_acc = param_value
-            rospy.loginfo(f"Maximum Acceleration for S Trajectory Generator set to {param_value}")
 
         # Call the service with the constructed request
         try:
@@ -198,7 +187,7 @@ class MavrosCMD:
 
         print('(+) Home set at current position and yaw angle! {}'.format(self.home_pose_))
 
-        for i in range(8):
+        for i in range(5):
             self.send_pose(0.0, 0.0, altitude)
             rospy.sleep(0.1)
 
@@ -210,14 +199,13 @@ class MavrosCMD:
 
         arming_response = self.__arming_service(value=True)
         if not arming_response.success:
-            #raise Exception("(!) Failed to arm the drone!")
-            print("(!) Failed to arm the drone!")
+            raise Exception("(!) Failed to arm the drone!")
 
         print('(+) ARMED AND READY!\n' + '*' * 30)
 
         self.flyto(0.0, 0.0, altitude, error=error, error_time=error_time)
 
-    def flyto(self, pose_x_, pose_y_, pose_z_, yaw_=None, error=0.2, error_time=1):
+    def flyto(self, pose_x_, pose_y_, pose_z_, yaw_=None, error=0.15, error_time=1):
         keep_time = 0
         force_time = 0
         flag = 0
@@ -225,57 +213,13 @@ class MavrosCMD:
         while keep_time < error_time or force_time < 3:
             self.send_pose(pose_x_, pose_y_, pose_z_, yaw_)
             self.rate.sleep()
-            if (abs(self.current_position_.x - pose_x_ - self.home_pose_.x) <= error and
-                abs(self.current_position_.y - pose_y_ - self.home_pose_.y) <= error and
-                abs(self.current_position_.z - pose_z_ - self.home_pose_.z) <= error):
-                keep_time += 0.2
+            if abs(self.current_position_.x - pose_x_ - self.home_pose_.x) + abs(self.current_position_.y - pose_y_ - self.home_pose_.y) + abs(self.current_position_.z - pose_z_ - self.home_pose_.z) <= error:
+                keep_time += 0.05
                 flag = 1
             else:
                 keep_time = 0
             if flag == 1:
-                force_time += 0.2
-
-        print("Arrived at designated position (%.2f, %.2f, %.2f)" % (pose_x_, pose_y_, pose_z_))
-
-
-    def sflyto(self, pose_x_, pose_y_, pose_z_, yaw_=None, error=0.2, error_time=1):
-        start = np.array([
-            self.current_position_.x,
-            self.current_position_.y,
-            self.current_position_.z
-        ])
-        goal = np.array([
-            pose_x_ + self.home_pose_.x,
-            pose_y_ + self.home_pose_.y,
-            pose_z_ + self.home_pose_.z
-        ])
-
-        traj = s_curve_trajectory(start, goal, v_max=self.s_curve_max_vel, a_max=self.s_curve_max_acc, dt=self.rate.sleep_dur.to_sec())
-
-        rospy.loginfo("Starting smooth trajectory to target (%.2f, %.2f, %.2f)" %
-                      (pose_x_, pose_y_, pose_z_))
-
-        for pos, vel, acc in traj:
-            # call your existing publisher
-            self.send_pose(pos[0], pos[1], pose_z_, yaw_)
-            self.rate.sleep()
-
-        keep_time = 0
-        force_time = 0
-        flag = 0
-        # 误差内保持1秒，表示锁定成功，停止锁定；或者超过5秒，强制停止锁定
-        while keep_time < error_time or force_time < 3:
-            self.send_pose(pose_x_, pose_y_, pose_z_, yaw_)
-            self.rate.sleep()
-            if (abs(self.current_position_.x - pose_x_ - self.home_pose_.x) <= error and
-                abs(self.current_position_.y - pose_y_ - self.home_pose_.y) <= error and
-                abs(self.current_position_.z - pose_z_ - self.home_pose_.z) <= error):
-                keep_time += 0.2
-                flag = 1
-            else:
-                keep_time = 0
-            if flag == 1:
-                force_time += 0.2
+                force_time += 0.05
 
         print("Arrived at designated position (%.2f, %.2f, %.2f)" % (pose_x_, pose_y_, pose_z_))
 
@@ -311,19 +255,14 @@ class MavrosCMD:
             end_time_ = rospy.Time.now()
             self.rate.sleep()
 
-    def servo_ctrl(self, pwm):
-        print('Begin to throw!')
+    def servo_ctrl(self, _cmd: bool):
         self.__command_service(
             0,  # broadcast or not
             187,  # MAV_CMD_DO_SET_ACTUATOR   !!!!!!!!!!
             0,  # confirmation
-            pwm, 0, 0, 0, 0, 0, 0)
-
+            (int(_cmd) - 0.5) * 2, 0, 0, 0, 0, 0, 0
+        )
 
     def vflyto(self, pose_x_, pose_y_, pose_z_, error=0.15, error_time=1):
         x_, y_ = calcu_position_for_drone(pose_x_, pose_y_)
         self.flyto(x_, y_, pose_z_, yaw_=self.vector_angle, error=error, error_time=error_time)
-
-    def vsflyto(self, pose_x_, pose_y_, pose_z_, error=0.15, error_time=1):
-        x_, y_ = calcu_position_for_drone(pose_x_, pose_y_)
-        self.sflyto(x_, y_, pose_z_, yaw_=self.vector_angle, error=error, error_time=error_time)
