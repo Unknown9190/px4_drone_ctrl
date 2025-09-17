@@ -4,12 +4,12 @@
 import rospy
 
 from ESYolo import ESYolo
-yolo = ESYolo(['./bucket_high.pt'], 1)
+yolo = ESYolo(['./bucket_high.pt'], 0)
 
-from Allay import Allay
-
-rospy.init_node('STEVE')
-STEVE = Allay()
+# from Allay import Allay
+#
+# rospy.init_node('STEVE')
+# STEVE = Allay()
 
 while True:
     yolo.predict_rect()

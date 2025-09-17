@@ -80,7 +80,7 @@ class ESYolo:
 
     def set_model(self, index_):
         self.model = self.models[index_]
-        print(f"using yolo model {self.model}")
+        # print(f"using yolo model {self.model}")
 
     def __del__(self):
         return
