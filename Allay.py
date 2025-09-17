@@ -206,7 +206,7 @@ class Allay:
 
         self.flyto(0.0, 0.0, altitude, error=error, error_time=error_time)
 
-    def flyto(self, pose_x_, pose_y_, pose_z_, yaw_=None, error=0.15, error_time=1):
+    def flyto(self, pose_x_, pose_y_, pose_z_, yaw_=None, error=0.2, error_time=1):
         keep_time = 0
         force_time = 0
         flag = 0
@@ -214,13 +214,13 @@ class Allay:
         while keep_time < error_time or force_time < 3:
             self.send_pose(pose_x_, pose_y_, pose_z_, yaw_)
             self.rate.sleep()
-            if abs(self.current_position_.x - pose_x_ - self.home_pose_.x) + abs(self.current_position_.y - pose_y_ - self.home_pose_.y) + abs(self.current_position_.z - pose_z_ - self.home_pose_.z) <= error:
-                keep_time += 0.05
+            if abs(self.current_position_.x - pose_x_ - self.home_pose_.x) <=error and abs(self.current_position_.y - pose_y_ - self.home_pose_.y) <=error and  abs(self.current_position_.z - pose_z_ - self.home_pose_.z) <= error:
+                keep_time += 0.2
                 flag = 1
             else:
                 keep_time = 0
             if flag == 1:
-                force_time += 0.05
+                force_time += 0.2
 
         print("Arrived at designated position (%.2f, %.2f, %.2f)" % (pose_x_, pose_y_, pose_z_))
 

@@ -9,11 +9,15 @@ import numpy as np
 import math
 import heapq
 
+p_o = np.array([44.610, -1.125])  # Origin point of drone, position measured using RTK or GPS
+p_straight = np.array([44.643, 45.245])    # Drone forward direction vector in x, y absolute frame of reference, position measured using RTK or GPS
+p_left = np.array([-9.892, -1.122])   # Drone left direction vector in x, y absolute frame of reference, position measured using RTK or GPS
+
 # CUADC 场地方向标定
 # 南北向测试（主测试场地）!!!!!!!!!
-p_o = np.array([1.46,1.55])              # 原点，取右下角一个位置作为原点
-p_straight = np.array([7.19,58.12])   # 向前，从原点沿着正前方向前移动，大概30-50米
-p_left = np.array([-10.22,2.36])          # 向左，返回原点，沿着原点向正左方向移动大概10米（越远越精确）
+# p_o = np.array([1.46,1.55])              # 原点，取右下角一个位置作为原点
+# p_straight = np.array([7.19,58.12])   # 向前，从原点沿着正前方向前移动，大概30-50米
+# p_left = np.array([-10.22,2.36])          # 向左，返回原点，沿着原点向正左方向移动大概10米（越远越精确）
 
 # 东西向测试!!!!!!!
 # p_o = np.array([17.462,5.003])              # 原点，取右下角一个位置作为原点
@@ -55,7 +59,8 @@ def calcu_position_with_h(x, y, h=4):
     x: 检测目标的x
     y: 检测目标的y
     """
-    xc, yc = 618, 282
+    # xc, yc = 618, 282
+    xc, yc = 618, 293
     px = (x - xc) / 437.5 * (h + 0.16) * 0.95
     py = (yc - y) / 437.5 * (h + 0.16) * 0.95
     # 因为摄像头和无人机坐标轴不同，因此相反，且倒置一个坐标

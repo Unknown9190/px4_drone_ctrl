@@ -7,20 +7,27 @@ from ESYolo import ESYolo
 import threading
 from ender_eye import calcu_position_with_h, cluster_set, dijkstra_path
 
+
+#投放目标点设置
+tar1=(32.5,  2,  1.5)
+tar2=(33.5, 0,  1.5)
+
+
+
 #首先，进入ender_eye.py标定场地长边的方向
 # 投放区搜索点
 
-#search_point = (3.6, 0, 2.0)
+search_point = (32.5, 0, 2.0)
 # 侦查区搜索点
-scan_point = (57.5, 0, 4)       ##CUADC比赛实际距离
+scan_point = (58.5, 0, 4)       ##CUADC比赛实际距离
 #scan_point = (9.6, 0, 3)
 # 图像宽度和高度
 img_width, img_height = 1236, 536
-
-yolo = ESYolo(['bucket_high.pt'], 0)
-t1 = threading.Thread(target=yolo.start_rect, daemon=True)
-# t1.start() #挪到了按Enter之后启动
 rospy.init_node('ALEX')
+yolo = ESYolo(['bucket_high.pt', 'bucket-9-7.pt'], 2)
+t1 = threading.Thread(target=yolo.start_rect, daemon=True)
+t1.start() #挪到了按Enter之后启动
+yolo.set_model(0)
 ALEX = Allay()
 # 无人机朝向比赛场地
 pos_angle = ALEX.vector_angle
@@ -68,14 +75,14 @@ def search_and_throw_continous(xc,yc,step,max_error=0.05):
             break
         # 没有发现目标，直接投放，舍弃搜索
         elif search_time > 5:
-            ALEX.servo_ctrl(True)
+            ALEX.servo_ctrl(1)
             return
         else:
             ALEX.send_vel(0, 0, 0.5, vel_angle)
             search_time += 0.11
 
     # 对准投放桶
-    while keep_time < 0.65 and force_time < 30:
+    while keep_time < 0.54 and force_time < 20:
         rospy.sleep(0.1)
         force_time += 0.11
         boxes = yolo.temp.copy()
@@ -97,12 +104,8 @@ def search_and_throw_continous(xc,yc,step,max_error=0.05):
             func_x=  (yc - img_yc)
             func_y = (xc - img_xc)
             # func_z = (enderman.current_position_.z - enderman.home_pose_.z) - 0.5
-            func_z = (150 - d_)  #括号内数字越小对准高度越高
-
-            # Cubepilotorange不好无人机参数
-            # pid_x = PID(Kp=0.001735, Ki=0.001, Kd=0.002, setpoint=0)
-            # pid_y = PID(Kp=0.001735, Ki=0.001, Kd=0.002, setpoint=0)
-            # pid_z = PID(Kp=0.001735, Ki=0.001, Kd=0.002, setpoint=0)
+            # func_z = (150 - d_)  #括号内数字越小对准高度越高
+            func_z = (145 - d_)  # 括号内数字越小对准高度越高
 
             # 国宝特工好无人机参数
             # pid_x = PID(Kp=0.001775, Ki=0.001, Kd=0.00095, setpoint=0)
@@ -113,11 +116,11 @@ def search_and_throw_continous(xc,yc,step,max_error=0.05):
             # 2025测试无人机参数
             pid_x = PID(Kp=0.001675, Ki=0.001, Kd=0.00105, setpoint=0)
             pid_y = PID(Kp=0.001675, Ki=0.001, Kd=0.00105, setpoint=0)
-            pid_z = PID(Kp=0.001675, Ki=0.001, Kd=0.00105, setpoint=0)
+            pid_z = PID(Kp=0.001825, Ki=0.001, Kd=0.00105, setpoint=0)
 
             pid_x.output_limits = (-0.75, 0.75)
             pid_y.output_limits = (-0.75, 0.75)
-            pid_z.output_limits = (-0.35, 0.35)
+            pid_z.output_limits = (-0.6, 0.6)
 
             vx = pid_x(func_x)
             vy = pid_y(func_y)
@@ -135,7 +138,7 @@ def search_and_throw_continous(xc,yc,step,max_error=0.05):
     print('keep_time:', keep_time)
     print('force_time:', force_time)
     ALEX.servo_ctrl(step)
-    ALEX.position_keephere(1)
+    ALEX.position_keephere(0.3)
 
 
 def detect_target(max_error=0.25):
@@ -191,12 +194,14 @@ def scan_and_detect():
 
     # 飞到侦查区中心
     # ALEX.set_param(param_id="MPC_XY_VEL_MAX", param_value=2.0)
-    ALEX.vflyto(scan_point[0], scan_point[1], scan_point[2], 0.2, 1)
+    ALEX.vflyto(scan_point[0], scan_point[1], scan_point[2], 0.25, 2)
+    #现在是每秒10hz 每轮叠加0.2  errortime=2换算实际时间是1s
 
     # 悬停获得足够样本
-    h, record_time = scan_point[2], 5
+    h, record_time = scan_point[2], 2.0  #recordtime=4换算是2s
     yolo.rem_mark = True # 开始记录识别结果ss
-    ALEX.vflyto(scan_point[0], scan_point[1], scan_point[2], 0.5, record_time)
+    # ALEX.vflyto(scan_point[0], scan_point[1], scan_point[2], 0.5, record_time)
+    ALEX.position_keephere(record_time)
     yolo.rem_mark = False # 停止记录识别结果
 
     # 将所有点换算成坐标，并筛选错误点
@@ -224,12 +229,13 @@ def scan_and_detect():
             # 路径规划
             _, sorted_points = dijkstra_path(points_mean)
             # 按照路径遍历所有点
+            ALEX.set_param(param_id="MPC_XY_VEL_MAX", param_value=2.0)
             for index_ in sorted_points:
                 ALEX.vflyto(
                     points[index_][-1][0]+scan_point[0],
                     points[index_][-1][1]+scan_point[1],
                     1.0,
-                    1.0,
+                    0.15,
                     0.5)
                 # ALEX.position_keephere(1)
                 # 飞到目标后执行对准程序
@@ -241,15 +247,14 @@ def scan_and_detect():
         scan_height = 2
         # 扫描点
         points = [
-            (1.5, 2.5), (-2, 2.5),
-            (1.5, 1), (-2, 1),
-            (1.5, -1), (-2, -1),
-            (1.5, -2.5), (-2, -2.5)
+            (-2,-2.5),(-2,2.5),
+            (0,2.5),(0,-2.5),
+            (2,-2.5),(2,2.5)
         ]
         # 将速度调低进行扫描
-        ALEX.set_param(param_id="MPC_XY_VEL_MAX", param_value=1.0)
+        ALEX.set_param(param_id="MPC_XY_VEL_MAX", param_value=1.5)
         for point in points:
-            ALEX.vflyto(point[0] + scan_point[0], point[1] + scan_point[1], scan_height, 0.75, 0.5)
+            ALEX.vflyto(point[0] + scan_point[0], point[1] + scan_point[1], scan_height, 0.5, 0.75)
             ALEX.position_keephere(0.5)
     ALEX.set_param(param_id="MPC_XY_VEL_MAX", param_value=4.0)
 
@@ -263,30 +268,33 @@ def scan_and_detect():
 ALEX.set_param(param_id="MPC_XY_VEL_MAX", param_value=2.5)  #设定第一阶段速度
 input("Press <enter>")  # 等待按下回车键继续
 #rospy.sleep(1)
-t1.start() # 启动yolo识别线程
+# t1.start() # 启动yolo识别线程
 
 # 起飞阶段
 ALEX.arm_and_takeoff(2, 1, 0.5)   # 无人机起飞,高度为2m, 误差为1m,  起飞时间为0.5s
 
 # 投桶阶段
-search_point = (32.5, -0.3, 2.0)  # 第一个投桶侦查点，参数分别为x,y,z坐标，前为x正方向，左为y正方向，上为z正方向
+search_point = (tar1[0], tar1[1], tar1[2])  # 第一个投桶侦查点，参数分别为x,y,z坐标，前为x正方向，左为y正方向，上为z正方向
 search_and_throw_continous(630,230,0,0.05) # 无人机投桶搜索，参数分别为图像中心坐标，图像宽、高，舵机位置，投桶误差
 
-search_point = (33.5, 2.2, 2.0)   # 第二个投桶侦查点
+search_point = (tar2[0],tar2[1],tar2[2])   # 第二个投桶侦查点
 search_and_throw_continous(640,320,1,0.05) 
 
-rospy.sleep(0.5)
+# rospy.sleep(0.5)
 ALEX.servo_ctrl(1) # 舵机完全打开，防止因通信问题导致的舵机没有执行
 
+yolo.set_model(1)
+
 # 侦查阶段
+ALEX.set_param(param_id="MPC_XY_VEL_MAX", param_value=4.0) # 设定返回阶段速度
 scan_and_detect() # 执行侦查程序
 
 # 返回阶段
 ALEX.set_param(param_id="MPC_XY_VEL_MAX", param_value=4.0) # 设定返回阶段速度
-ALEX.vflyto(2, 0, 2, 1.0)
+ALEX.vflyto(3, 0, 2, 1.0, 0.5)
 
 # 降落阶段
 ALEX.set_param(param_id="MPC_XY_VEL_MAX", param_value=2.0) # 设定降落段速度
-ALEX.vflyto(0, 0, 2, 0.25)
-ALEX.servo_ctrl(-1)
+ALEX.vflyto(0, 0, 2, 0.15, 1.0)
+# ALEX.servo_ctrl(-1)
 ALEX.land()
