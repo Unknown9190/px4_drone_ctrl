@@ -9,27 +9,19 @@ import numpy as np
 import math
 import heapq
 
+# 天津大学南场足球场场地标定
 p_o = np.array([44.610, -1.125])  # Origin point of drone, position measured using RTK or GPS
-p_straight = np.array([44.643, 45.245])    # Drone forward direction vector in x, y absolute frame of reference, position measured using RTK or GPS
+p_forward = np.array([44.643, 45.245])    # Drone forward direction vector in x, y absolute frame of reference, position measured using RTK or GPS
 p_left = np.array([-9.892, -1.122])   # Drone left direction vector in x, y absolute frame of reference, position measured using RTK or GPS
 
-# CUADC 场地方向标定
-# 南北向测试（主测试场地）!!!!!!!!!
+# 天津大学48教实验室楼下场地标定
 # p_o = np.array([-6.89,-2.24])              # 原点，取右下角一个位置作为原点
-# p_straight = np.array([-6.94,-22.68])   # 向前，从原点沿着正前方向前移动，大概30-50米
+# p_forward = np.array([-6.94,-22.68])   # 向前，从原点沿着正前方向前移动，大概30-50米
 # p_left = np.array([3.90,-2.27])          # 向左，返回原点，沿着原点向正左方向移动大概10米（越远越精确）
 
-# 东西向测试!!!!!!!
-# p_o = np.array([17.462,5.003])              # 原点，取右下角一个位置作为原点
-# p_straight = np.array([-43.7,8.51])   # 向前，从原点沿着正前方向前移动，大概30-50米
-# p_left = np.array([15.88,-1.86])
-
-# p_o = np.array([0, 0]).p;oll;.
-# p_straight = np.array([1, 0])
-# p_left = np.array([0, 1])
-# 前向单位坐标
-e_x_ = (p_straight - p_o) / np.linalg.norm(p_straight - p_o)
-# 左向单位坐标
+# flight site forward direction vector
+e_x_ = (p_forward - p_o) / np.linalg.norm(p_forward - p_o)
+# flight site left direction vector
 e_y_ = (p_left - p_o) / np.linalg.norm(p_left - p_o)
 
 # *********************如果实际方向与标定飞行方向相反，加上这两行**************************
@@ -37,22 +29,27 @@ e_y_ = (p_left - p_o) / np.linalg.norm(p_left - p_o)
 # e_y_ = -e_y_
 
 # 与东方向的夹角
-def calcu_theta(target_vector=e_x_) -> float:
-    # 计算和x轴之间的夹角
+def calc_theta(target_vector=e_x_) -> float:
+    """
+    Calculate the angle between relative x-axis and absolute x-axis, in anticlockwise direction
+    :param target_vector: relative x-axis, ie the relative forward direction vector
+    :return: returns the angle between relative x-axis and absolute x-axis
+    """
     theta = np.arccos(np.dot(target_vector, np.array([1, 0])) / np.linalg.norm(target_vector))
-    # if theta > 0:
-    #     return float(theta)
-    # if theta < 0
-    #     return float(2 * np.pi - theta)
-    # return 0
 
-    if p_straight[1] < 0:
+    if p_forward[1] < 0:
         return float(math.pi - theta + math.pi)
 
     return float(theta)
 
 
 def calc_pose_relative(position_x, position_y):
+    """
+    Calculates the relative position of the drone inside the e_x_ and e_y_ coordinate frame.
+    :param position_x: the current position x of the drone in global coordinate frame
+    :param position_y: the current position y of the drone in global coordinate frame
+    :return: returns relative position of the drone in e_x_ and e_y_ coordinate frame
+    """
     rt_vector = np.array([position_x, position_y])
     scalar_vector_x = np.dot(rt_vector, e_x_)
     scalar_vector_y = np.dot(rt_vector, e_y_)
@@ -67,23 +64,28 @@ def calc_pose_relative(position_x, position_y):
 
 
 # 我们在3037.5 / (h + 0.16) * d
-def calcu_position_with_h(x, y, h=4):
+def calc_dpp_with_height(x, y, height=4):
     """
-    x: 检测目标的x
-    y: 检测目标的y
+    Calculate the Distance per Pixel(DPP) for various heights, formula varies for each camera.
+    :param x: x pixel coordinates of the detected object.
+    :param y: y pixel coordinates of the detected object.
+    :param height: the shortest distance between camera center and ground.
+    :return: returns distance between camera center and object center.
     """
     # xc, yc = 618, 282
     xc, yc = 618, 293
-    px = (x - xc) / 437.5 * (h + 0.16) * 0.95
-    py = (yc - y) / 437.5 * (h + 0.16) * 0.95
+    px = (x - xc) / 437.5 * (height + 0.16) * 0.95
+    py = (yc - y) / 437.5 * (height + 0.16) * 0.95
     # 因为摄像头和无人机坐标轴不同，因此相反，且倒置一个坐标
     return py, -px
 
 
 def cluster_set(coordinates, max_distance=0.5):
     """
-    coordinates: 坐标列表
-    max_distance: 聚类半径
+    Cumulative addition of the detected object's center xy coordinates value.
+    :param coordinates: all the xy coordinates of detected object center over a course of time, in numpy array form.
+    :param max_distance: the maximum distance between all the points before they are considered a new distinct point.
+    :return: returns a 2D array of clustered points (distance between each point lower than max_distance) and an array of mean value of clustered points.
     """
     clusters = []
     for i in range(len(coordinates)):
@@ -106,6 +108,7 @@ def cluster_set(coordinates, max_distance=0.5):
 def calcu_front_angle_rel_east():
     """
     calculate the angle of error yaw rotation based on the vectors provided
+    :return: relative yaw angle between e_x_ front vector and east vector.
     """
     dot_product = np.dot(e_x_, np.array([1, 0]))
 
@@ -120,18 +123,24 @@ def calcu_front_angle_rel_east():
 
     return angle
 
-def calcu_position_for_drone(x: float, y: float):
+
+def calc_new_coords(x: float, y: float):
     """
-    计算赛场坐标相对无人机的坐标
-    :param x:
-    :param y:
-    :return:
+    Coordinate system transformation based on the given forward and left direction vectors, as applied to unit vectors.
+    :param x: relative x coordinate value in the new coordinate system.
+    :param y: relative y coordinate value in the new coordinate system.
+    :return: returns x, y coordinates value in absolute frame of reference.
     """
     px, py = x * e_x_ + y * e_y_
     return float(px), float(py)
 
 
-def dijkstra_path(coordinates):
+def tsp_shortest_path(coordinates):
+    """
+    Calculate the shortest distance to travel starting from camera center frame of reference to all given coordinates, using Travelling Salesman Problem(TSP) logic.
+    :param coordinates: a 2D array containing a sets of distinct x, y coordinates of points
+    :return: returns the shortest distance achieved travelling from start to end, and a 2D array of sorted coordinates that would result in the shortest overall distance
+    """
     n = len(coordinates)
     distances = {}
     visited_states = set()
@@ -176,9 +185,17 @@ def dijkstra_path(coordinates):
 
     return best_distance, best_path
 
+
 def s_curve_trajectory(start, goal, v_max=2.0, a_max=1.0, dt=0.05):
-    """ Generate smooth trapezoidal trajectory from start to goal.
-        Returns list of (pos, vel, acc). """
+    """
+    Generate smooth trapezoidal trajectory from start to goal.
+    :param: start: array containing the x y z coordinate value of current drone position.
+    :param: goal: array containing the x y z coordinate value of the final goal position.
+    :param: v_max: maximum velocity allowed for the entire planned S-Curve trajectory.
+    :param: a_max: maximum acceleration allowed for the entire planned S-Curve trajectory.
+    :param: dt: the loop rate of the main program, turned into seconds duration.
+    :return: returns list of (pos, vel, acc).
+    """
     distance = np.linalg.norm(goal - start)
     if distance < 1e-3:
         return [(start, np.zeros(3), np.zeros(3))]

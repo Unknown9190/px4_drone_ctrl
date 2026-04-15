@@ -121,7 +121,7 @@ class YoloDetectionCMD:
     def __depth_callback__(self, msg: sensor_msgs.msg.Image()):
         self.latest_depth_frame = self.bridge.imgmsg_to_cv2(msg, desired_encoding='passthrough')
 
-    def init_norm(self, conf=0.5):
+    def init_norm(self, conf=0.2):
         """
         Initialize the YOLO session normally with no distortion correcting.
         :param conf: minimum confidence score for YOLO to be considered a successful detection. (int)
@@ -133,7 +133,7 @@ class YoloDetectionCMD:
             if self.rem_mark:
                 self.rem += self.temp_predictions.copy()
 
-    def init_rect(self, conf=0.5):
+    def init_rect(self, conf=0.2):
         """
         Initialize the YOLO session with distortion correcting that maps the undistorted image to a flat 2D plane in file YOLODetectionCMD.py.
         :param conf: minimum confidence score for YOLO to be considered a successful detection. (int)
@@ -145,7 +145,7 @@ class YoloDetectionCMD:
             if self.rem_mark:
                 self.rem += self.temp_predictions.copy()
 
-    def predict_once(self, conf=0.5):
+    def predict_once(self, conf=0.2):
         """
         Using the YOLO predefined models to detect objects in the live camera video feed, with each call to this function execute the prediction once, no undistortion.
         :param conf: minimum confidence score for YOLO to be considered a successful detection. (float)
@@ -203,7 +203,7 @@ class YoloDetectionCMD:
             cv2.imshow("YOLO Detections Norm", self.output_image)
             cv2.waitKey(1)
 
-    def predict_rect(self, conf=0.5):
+    def predict_rect(self, conf=0.2):
         """
         Using the YOLO predefined models to detect objects in the live camera video feed, with each call to this function execute the prediction once, with undistortion.
         :param conf: minimum confidence score for YOLO to be considered a successful detection. (float)

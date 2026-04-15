@@ -5,7 +5,7 @@ from MavrosCMD import MavrosCMD
 import rospy
 from YoloDetectionCMD import YoloDetectionCMD
 import threading
-from UtilitiesCMD import calcu_position_with_h, cluster_set, dijkstra_path, calc_pose_relative
+from UtilitiesCMD import calc_dpp_with_height, cluster_set, tsp_shortest_path, calc_pose_relative
 
 
 #投放目标点设置
@@ -48,14 +48,14 @@ vel_angle = pos_angle - math.pi / 2
 # pid_z = PID(Kp=0.00175, Ki=0.001, Kd=0.00175, setpoint=0)
 
 
-def search_and_throw_continous(xc, yc, step, max_error=0.05):
+def search_and_throw_continuous(xc, yc, step, max_error=0.05):
     """
     无人机如果在20s内没有完成对准，则放弃搜索，直接投放
     :param max_error: 误差阈值
     """
     # 飞到投放区中心
     yolo.set_model(0)
-    ALEX.vflyto(search_point[0], search_point[1], search_point[2], 0.5, 0.3)
+    ALEX.v_flyto(search_point[0], search_point[1], search_point[2], 0.0, 0.5, 0.3)
     # 无人机摄像头回传的图像中心，用来做对准PID
     img_xc, img_yc = xc,yc
     # 对焦时间和强制时间
@@ -68,8 +68,8 @@ def search_and_throw_continous(xc, yc, step, max_error=0.05):
     while True:
         rospy.sleep(0.1)
         # 锁定投放桶
-        if yolo.temp:
-            boxes = yolo.temp.copy()
+        if yolo.temp_predictions:
+            boxes = yolo.temp_predictions.copy()
             # 有多个目标，选择距离无人机最近的
             boxes.sort(key=lambda x: abs(x[0]-img_xc) + abs(x[1]-img_yc), reverse=False)
             # 此即为要投放的桶
@@ -80,20 +80,20 @@ def search_and_throw_continous(xc, yc, step, max_error=0.05):
             ALEX.servo_ctrl(1)
             return
         else:
-            ALEX.send_vel(0, 0, 0.5, vel_angle)
+            ALEX.vel_pub(0, 0, 0.5, vel_angle)
             search_time += 0.11
 
     # 对准投放桶
     while keep_time < 0.54 and force_time < 20:
-        rospy.sleep(0.1)
+        ALEX.rate.sleep()
         force_time += 0.11
-        boxes = yolo.temp.copy()
+        boxes = yolo.temp_predictions.copy()
         boxes.sort(key=lambda x: abs(x[0] - locked_pos[0]) + abs(x[1] - locked_pos[1]), reverse=False)
         if len(boxes) == 0 or ALEX.current_position_.z - ALEX.home_pose_.z < 0.5:
 
             # 没有检测到目标或者无人机过低
-            ALEX.send_vel(0, 0, 0.5, vel_angle)
-            rospy.sleep(0.1)
+            ALEX.vel_pub(0, 0, 0.5, vel_angle)
+            ALEX.rate.sleep()
             continue
         else:
             locked_pos = boxes[0][0], boxes[0][1]
@@ -130,7 +130,7 @@ def search_and_throw_continous(xc, yc, step, max_error=0.05):
             vz = pid_z(func_z)
 
             print('vx:', vx, 'vy:', vy, 'vz:', vz)
-            ALEX.send_vel(vx, vy, vz, vel_angle)
+            ALEX.vel_pub(vx, vy, vz, vel_angle)
 
             if abs(vx) < max_error and abs(vy) < max_error and abs(vz) < max_error:
                 print('focusing')
@@ -141,7 +141,7 @@ def search_and_throw_continous(xc, yc, step, max_error=0.05):
     print('keep_time:', keep_time)
     print('force_time:', force_time)
     ALEX.servo_ctrl(step)
-    ALEX.position_keephere(0.5)
+    ALEX.hover(0.5)
 
 
 def scan_and_detect():
@@ -156,7 +156,7 @@ def scan_and_detect():
 
     # 飞到侦查区中心
     # ALEX.set_param(param_id="MPC_XY_VEL_MAX", param_value=2.0)
-    ALEX.vflyto(scan_point[0], scan_point[1], scan_point[2], 0.5, 0.3)
+    ALEX.v_flyto(scan_point[0], scan_point[1], scan_point[2], 0.0, 0.5, 0.3)
     #现在是每秒10hz 每轮叠加0.2  errortime=2换算实际时间是1s
 
     # 悬停获得足够样本
@@ -164,13 +164,13 @@ def scan_and_detect():
     yolo.rem = []
     yolo.rem_mark = True # 开始记录识别结果ss
     # ALEX.vflyto(scan_point[0], scan_point[1], scan_point[2], 0.5, record_time)
-    ALEX.position_keephere(record_time)
+    ALEX.hover(record_time)
     yolo.rem_mark = False # 停止记录识别结果
 
     # 将所有点换算成坐标，并筛选错误点
     all_points = []
     for point_ in yolo.rem:
-        x_, y_ = calcu_position_with_h(point_[0], point_[1], ALEX.current_position_.z-ALEX.home_pose_.z)
+        x_, y_ = calc_dpp_with_height(point_[0], point_[1], ALEX.current_position_.z - ALEX.home_pose_.z)
         # 去除不可用点，场地为5 * 8，无人机在中间时取一半
         # if abs(x_) > 2.4 or abs(y_) > 3.9:
         #     continue
@@ -190,7 +190,7 @@ def scan_and_detect():
             # 成功，越过后面的if语句
             calcu_suc = True
             # 路径规划
-            _, sorted_points = dijkstra_path(points_mean)
+            _, sorted_points = tsp_shortest_path(points_mean)
             # 按照路径遍历所有点
             ALEX.set_param(param_id="MPC_XY_VEL_MAX", param_value=3.0)
             print(f"all_points {all_points}")
@@ -200,10 +200,11 @@ def scan_and_detect():
             relative_x, relative_y = calc_pose_relative((ALEX.current_position_.x - ALEX.home_pose_.x),
                                                         (ALEX.current_position_.y - ALEX.home_pose_.y))
             for index_ in sorted_points:
-                ALEX.vflyto(
+                ALEX.v_flyto(
                     points[index_][-1][0]+relative_x,
                     points[index_][-1][1]+relative_y,
                     1.25,
+                    0.0,
                     0.35,
                     0.5)
                 # ALEX.position_keephere(1)
@@ -223,8 +224,8 @@ def scan_and_detect():
         # 将速度调低进行扫描
         ALEX.set_param(param_id="MPC_XY_VEL_MAX", param_value=1.5)
         for point in points:
-            ALEX.vflyto(point[0] + scan_point[0], point[1] + scan_point[1], scan_height, 0.5, 0.75)
-            ALEX.position_keephere(0.5)
+            ALEX.v_flyto(point[0] + scan_point[0], point[1] + scan_point[1], scan_height, 0.0, 0.5, 0.75)
+            ALEX.hover(0.5)
     ALEX.set_param(param_id="MPC_XY_VEL_MAX", param_value=4.0)
 
 
@@ -241,20 +242,20 @@ def cluster_and_throw(first, second):
     global search_point
     # 飞到侦查区中心
     # ALEX.set_param(param_id="MPC_XY_VEL_MAX", param_value=2.0)
-    ALEX.vflyto(search_point[0], search_point[1], search_point[2], 0.5, 0.3)
+    ALEX.v_flyto(search_point[0], search_point[1], search_point[2], 0.0, 0.5, 0.3)
 
     # 悬停获得足够样本
     h, record_time = search_point[2], 0.5
     yolo.rem = []
     yolo.rem_mark = True # 开始记录识别结果ss
     # ALEX.vflyto(search_point[0], search_point[1], search_point[2], 0.5, record_time)
-    ALEX.position_keephere(record_time)
+    ALEX.hover(record_time)
     yolo.rem_mark = False # 停止记录识别结果
 
     # 将所有点换算成坐标，并筛选错误点
     all_points = []
     for point_ in yolo.rem:
-        x_, y_ = calcu_position_with_h(point_[0], point_[1], ALEX.current_position_.z-ALEX.home_pose_.z)
+        x_, y_ = calc_dpp_with_height(point_[0], point_[1], ALEX.current_position_.z - ALEX.home_pose_.z)
         # 去除不可用点，场地为5 * 8，无人机在中间时取一半
         # if abs(x_) > 2.4 or abs(y_) > 3.9:
         #     continue
@@ -289,19 +290,19 @@ def cluster_and_throw(first, second):
 
             print(f"going to {first} {sorted_data[first]}")
             search_point = (sorted_data[first][0] + relative_x, sorted_data[first][1] + relative_y, 1.0)
-            search_and_throw_continous(630, 230, 0, 0.05)
+            search_and_throw_continuous(630, 230, 0, 0.05)
 
             print(f"going to {second} {sorted_data[second]}")
             search_point = (sorted_data[second][0] + relative_x, sorted_data[second][1] + relative_y, 1.0)
-            search_and_throw_continous(640, 320, 1, 0.05)
+            search_and_throw_continuous(640, 320, 1, 0.05)
 
     if not calcu_suc:
         # 投桶阶段
         print("calc not success!")
         search_point = (tar1[0], tar1[1], 2.0)  # 第一个投桶侦查点，参数分别为x,y,z坐标，前为x正方向，左为y正方向，上为z正方向
-        search_and_throw_continous(630,230,0,0.05) # 无人机投桶搜索，参数分别为图像中心坐标，图像宽、高，舵机位置，投桶误差
+        search_and_throw_continuous(630,230,0,0.05) # 无人机投桶搜索，参数分别为图像中心坐标，图像宽、高，舵机位置，投桶误差
         search_point = (tar2[0], tar2[1], 2.0)  # 第二个投桶侦查点
-        search_and_throw_continous(640,320,1,0.05)
+        search_and_throw_continuous(640,320,1,0.05)
 
 
 """ ********【注意事项，使用必读】*******
@@ -338,10 +339,10 @@ scan_and_detect() # 执行侦查程序
 
 # 返回阶段
 ALEX.set_param(param_id="MPC_XY_VEL_MAX", param_value=5.0) # 设定返回阶段速度
-ALEX.vflyto(2, 0, 2, 1.0, 0.5)
+ALEX.v_flyto(2, 0, 2, 0.0, 1.0, 0.5)
 
 # 降落阶段
 ALEX.set_param(param_id="MPC_XY_VEL_MAX", param_value=2.0) # 设定降落段速度
-ALEX.vflyto(0, 0, 2, 0.15, 1.0)
+ALEX.v_flyto(0, 0, 2, 0.0, 0.15, 1.0)
 # ALEX.servo_ctrl(-1)
 ALEX.land()
